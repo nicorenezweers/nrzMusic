@@ -5,7 +5,7 @@ use crate::db::playable;
 use crate::db::{library, now};
 use crate::error::{AppError, AppResult};
 use nrzmusic_types::{
-    ListenReport, PlayableTrack, StatBucket, StatEntry, StatTrack, Stats, TrackRef, UserPrefs,
+    ListenReport, PlayableTrack, Recap, StatBucket, StatEntry, StatTrack, Stats, TrackRef, UserPrefs,
 };
 use sqlx::SqlitePool;
 
@@ -138,6 +138,42 @@ pub async fn save_prefs(pool: &SqlitePool, uid: i64, p: &UserPrefs) -> AppResult
     Ok(())
 }
 
+/// Schalter der Mixe (`mix:<id>` in `user_prefs`): Kennung → an/aus.
+pub async fn mix_flags(pool: &SqlitePool, uid: i64) -> AppResult<std::collections::HashMap<String, bool>> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM user_prefs WHERE user_id = ? AND key LIKE 'mix:%'")
+            .bind(uid)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().filter_map(|(k, v)| k.strip_prefix("mix:").map(|id| (id.to_string(), v == "1"))).collect())
+}
+
+pub async fn set_mix_flag(pool: &SqlitePool, uid: i64, id: &str, on: bool) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) \
+         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(uid)
+    .bind(format!("mix:{id}"))
+    .bind(if on { "1" } else { "0" })
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Gehörte Zeit je Genre (klein geschrieben) der letzten 180 Tage.
+pub async fn genre_weights(pool: &SqlitePool, uid: i64) -> AppResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT lower(COALESCE(NULLIF(trim(l.genre), ''), g.genre)) AS gen, SUM(l.listened_ms) \
+         FROM listens l LEFT JOIN artist_genres g ON g.artist = l.artist \
+         WHERE l.user_id = ? AND l.started_at >= ? AND gen IS NOT NULL AND gen <> '' GROUP BY gen",
+    )
+    .bind(uid)
+    .bind(now() - 180 * 86_400)
+    .fetch_all(pool)
+    .await?)
+}
+
 // ------------------------------------------------------------------ Genres
 
 /// Künstler aus dem Hörverhalten, deren Genre noch niemand nachgeschlagen hat
@@ -178,6 +214,18 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// Kalenderjahr eines Unix-Zeitpunkts (UTC bzw. lokal verschoben).
+pub fn year_of(ts: i64) -> i32 {
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }) as i32
 }
 
 fn u(v: i64) -> u64 {
@@ -365,6 +413,139 @@ pub async fn stats(pool: &SqlitePool, uid: i64, days: u32, tz: i64) -> AppResult
         bucket: bucket.to_string(),
         timeline,
         since: first,
+    })
+}
+
+/// Jahresrückblick: alles, was im Kalenderjahr `year` (lokale Zeit, `tz` wie
+/// `getTimezoneOffset()`) gehört wurde.
+pub async fn recap(pool: &SqlitePool, uid: i64, year: i32, tz: i64) -> AppResult<Recap> {
+    let off = tz.clamp(-14 * 60, 14 * 60) * 60;
+    let y = year.clamp(1970, 9999) as i64;
+    let from = days_from_civil(y, 1, 1) * 86_400 + off;
+    let to = days_from_civil(y + 1, 1, 1) * 86_400 + off;
+
+    let (total, plays, tracks, artists): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(listened_ms), 0), COALESCE(SUM(listened_ms >= ? OR completed), 0),                 COUNT(DISTINCT key), COUNT(DISTINCT CASE WHEN artist <> '' THEN lower(artist) END) \
+         FROM listens WHERE user_id = ? AND started_at >= ? AND started_at < ?",
+    )
+    .bind(PLAY_MS)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_one(pool)
+    .await?;
+
+    let rows: Vec<(String, i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT MAX(artist), SUM(listened_ms), SUM(listened_ms >= ? OR completed), MAX(image) \
+         FROM listens WHERE user_id = ? AND started_at >= ? AND started_at < ? AND artist <> '' \
+         GROUP BY lower(artist) ORDER BY 2 DESC LIMIT 5",
+    )
+    .bind(PLAY_MS)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let top_artists = rows
+        .into_iter()
+        .map(|(name, ms, plays, image)| StatEntry { name, ms: u(ms), plays: u(plays), image })
+        .collect();
+
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT key, SUM(listened_ms), SUM(listened_ms >= ? OR completed) \
+         FROM listens WHERE user_id = ? AND started_at >= ? AND started_at < ? \
+         GROUP BY key ORDER BY 3 DESC, 2 DESC LIMIT 5",
+    )
+    .bind(PLAY_MS)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let keys: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
+    let resolved = playable::resolve(pool, &keys).await?;
+    let top_tracks = rows
+        .into_iter()
+        .zip(resolved)
+        .filter_map(|((_, ms, plays), t)| t.map(|track| StatTrack { track, ms: u(ms), plays: u(plays) }))
+        .collect();
+
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT MAX(gen), SUM(ms), SUM(p) FROM ( \
+            SELECT COALESCE(NULLIF(trim(l.genre), ''), g.genre) AS gen, l.listened_ms AS ms, \
+                   (l.listened_ms >= ? OR l.completed) AS p \
+            FROM listens l LEFT JOIN artist_genres g ON g.artist = l.artist \
+            WHERE l.user_id = ? AND l.started_at >= ? AND l.started_at < ?) \
+         WHERE gen IS NOT NULL AND gen <> '' GROUP BY lower(gen) ORDER BY 2 DESC LIMIT 3",
+    )
+    .bind(PLAY_MS)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let top_genres = rows
+        .into_iter()
+        .map(|(name, ms, plays)| StatEntry { name, ms: u(ms), plays: u(plays), image: None })
+        .collect();
+
+    // Je lokalem Tag: gehörte Zeit (Monat, Stärkster Tag, Serie)
+    let days: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (started_at - ?) / 86400, SUM(listened_ms) FROM listens \
+         WHERE user_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1 ORDER BY 1",
+    )
+    .bind(off)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let mut month_starts = [0i64; 13];
+    for (m, slot) in month_starts.iter_mut().enumerate() {
+        let (yy, mm) = if m == 12 { (y + 1, 1) } else { (y, m as i64 + 1) };
+        *slot = days_from_civil(yy, mm, 1);
+    }
+    let mut by_month = vec![0u64; 12];
+    let mut busiest: Option<(i64, i64)> = None;
+    let (mut streak, mut longest, mut prev) = (0u32, 0u32, i64::MIN);
+    for (d, ms) in &days {
+        if let Some(m) = (0..12).find(|m| *d >= month_starts[*m] && *d < month_starts[m + 1]) {
+            by_month[m] += u(*ms);
+        }
+        if busiest.is_none_or(|(_, b)| *ms > b) {
+            busiest = Some((*d, *ms));
+        }
+        streak = if *d == prev + 1 { streak + 1 } else { 1 };
+        longest = longest.max(streak);
+        prev = *d;
+    }
+
+    let hours: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT CAST(strftime('%H', started_at - ?, 'unixepoch') AS INTEGER), SUM(listened_ms) \
+         FROM listens WHERE user_id = ? AND started_at >= ? AND started_at < ? GROUP BY 1",
+    )
+    .bind(off)
+    .bind(uid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let peak_hour = hours.iter().max_by_key(|(_, ms)| *ms).map(|(h, _)| *h as u32);
+
+    Ok(Recap {
+        year,
+        total_ms: u(total),
+        plays: u(plays),
+        tracks: u(tracks),
+        artists: u(artists),
+        top_tracks,
+        top_artists,
+        top_genres,
+        by_month,
+        busiest_day: busiest.map(|(d, ms)| StatBucket { start: d * 86_400, ms: u(ms) }),
+        peak_hour,
+        longest_streak: longest,
+        active_days: days.len() as u32,
     })
 }
 

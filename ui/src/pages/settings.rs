@@ -219,6 +219,15 @@ pub fn SettingsPage() -> Element {
                 }
             }
 
+            Section { title: tr("Jahresrückblick"), description: tr("Dein Musikjahr als Geschichte – Hörzeit, Lieblingskünstler, Top-Songs. Ab dem 1. Dezember erinnert dich die Startseite daran."),
+                div { class: "flex flex-wrap gap-2",
+                    Link { class: btn(BTN_OUTLINE), to: Route::RecapPage { year: crate::pages::recap::recap_year() },
+                        icons::AudioLines { class: "size-4" } {trf("Rückblick {0} ansehen", &[&crate::pages::recap::recap_year()])}
+                    }
+                    Link { class: btn(BTN_OUTLINE), to: Route::Mixes {}, icons::Shuffle { class: "size-4" } {tr("Mixe")} }
+                }
+            }
+
             Section { title: tr("Für dich"), description: tr("Gilt für dein Konto."),
                 PrefsForm {}
             }

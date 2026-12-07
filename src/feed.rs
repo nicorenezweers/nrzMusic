@@ -25,6 +25,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod mixes;
+
 const HALF_LIFE_DAYS: f64 = 30.0;
 const RADIO_TTL: Duration = Duration::from_secs(6 * 3600);
 const LOOKUP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -40,6 +42,8 @@ struct Inner {
     radio: Mutex<HashMap<String, (Instant, Vec<YtTrack>)>>,
     /// Lokaler Titel / Künstlername → YouTube-Video bzw. -Kanal (aus der Suche)
     lookup: Mutex<HashMap<String, (Instant, Option<String>)>>,
+    /// Richtung (Mix) → Treffer aus YouTube Music
+    genre: Mutex<HashMap<String, (Instant, Vec<YtTrack>)>>,
 }
 
 /// Geschmack eines Kontos.
@@ -133,6 +137,7 @@ impl Feed {
                 yt,
                 radio: Mutex::new(HashMap::new()),
                 lookup: Mutex::new(HashMap::new()),
+                genre: Mutex::new(HashMap::new()),
             }),
         }
     }

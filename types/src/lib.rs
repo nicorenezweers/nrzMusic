@@ -1082,6 +1082,62 @@ pub struct Stats {
     pub since: Option<i64>,
 }
 
+/// `GET /api/v1/recap?year=<jahr>&tz=<minuten>` – Jahresrückblick ("Recap") eines Kontos.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Recap {
+    pub year: i32,
+    pub total_ms: u64,
+    pub plays: u64,
+    pub tracks: u64,
+    pub artists: u64,
+    pub top_tracks: Vec<StatTrack>,
+    pub top_artists: Vec<StatEntry>,
+    pub top_genres: Vec<StatEntry>,
+    /// 12 Werte: gehörte Zeit je Monat (Januar zuerst)
+    pub by_month: Vec<u64>,
+    /// Stärkster Tag: (lokaler Tagesbeginn in Unix-Sekunden, gehörte Zeit)
+    pub busiest_day: Option<StatBucket>,
+    /// Lieblingsstunde (0–23), `None` ohne Wiedergaben
+    pub peak_hour: Option<u32>,
+    /// Längste Serie aufeinanderfolgender Tage mit Musik
+    pub longest_streak: u32,
+    /// Tage mit Musik
+    pub active_days: u32,
+}
+
+/// Art eines Mixes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MixKind {
+    /// Aus dem eigenen Hörverhalten
+    Taste,
+    /// Wechselnde Richtung, die zum Geschmack passt (neue Titel von YouTube Music)
+    Random,
+}
+
+/// `GET /api/v1/mixes` – ein Mix der Liste.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MixInfo {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub kind: MixKind,
+    pub enabled: bool,
+}
+
+/// `GET /api/v1/mixes/<id>` – ein Mix mit Titeln.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Mix {
+    pub info: MixInfo,
+    pub tracks: Vec<PlayableTrack>,
+}
+
+/// `PUT /api/v1/mixes/<id>` – Mix ein- oder ausschalten.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MixToggle {
+    pub enabled: bool,
+}
+
 // ---------------------------------------------------------------- Teilen
 
 /// Was geteilt wird.

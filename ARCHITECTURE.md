@@ -216,6 +216,8 @@ Opt-in per account; off → reports answer `403`, public addresses `404`.
 
 | Method & path | Body → Response |
 |---|---|
+| `GET /recap?year&tz` | → `Recap` (listening time, top 5 tracks/artists, top 3 genres, per month, busiest day, peak hour, longest streak) – the UI shows it as full-screen story (`/recap/<year>`): from Dec 1 banner on Home until opened (localStorage), sidebar entry until Dec 31, always under Settings |
+| `GET /mixes`, `GET /mixes/<id>`, `PUT /mixes/<id>` | ten mixes (`feed/mixes.rs`): taste (`daily`, `artists`, `rediscover`, `fresh`, `favorites`; default on) and five `g-<genre>` directions chosen weekly from the account's genres (default off, YouTube Music search + radio, known tracks filtered out); switch stored as `mix:<id>` in `user_prefs` |
 | `GET /presence` | → `PresenceSettings` (`enabled`, `public`, `widget_path`/`api_path`/`mcp_path` while public) |
 | `PUT /presence` | `PresenceUpdate` → `PresenceSettings`; switching off forgets the last state |
 | `POST /presence/rotate` | → `PresenceSettings` with a new secret token (old addresses stop working) |

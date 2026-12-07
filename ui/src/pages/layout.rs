@@ -19,6 +19,8 @@ fn section(r: &Route) -> &'static str {
         Route::Home {} => "home",
         Route::Feed {} => "feed",
         Route::StatsPage {} => "stats",
+        Route::Mixes {} => "mixes",
+        Route::RecapPage { .. } => "recap",
         Route::Search { .. } => "search",
         Route::Songs {} => "songs",
         Route::Albums {} | Route::AlbumPage { .. } => "albums",
@@ -265,6 +267,10 @@ fn Sidebar() -> Element {
         nav { class: "flex flex-col gap-0.5 px-3 pt-1",
             NavLink { to: Route::Home {}, label: tr("Startseite"), active: s == "home", icon: rsx! { icons::House {} } }
             NavLink { to: Route::Feed {}, label: tr("Für dich"), active: s == "feed", icon: rsx! { icons::Sparkles {} } }
+            NavLink { to: Route::Mixes {}, label: tr("Mixe"), active: s == "mixes", icon: rsx! { icons::Shuffle {} } }
+            if crate::pages::recap::recap_season() {
+                NavLink { to: Route::RecapPage { year: crate::pages::recap::recap_year() }, label: trf("Rückblick {0}", &[&crate::pages::recap::recap_year()]), active: s == "recap", icon: rsx! { icons::AudioLines {} } }
+            }
             NavLink { to: Route::Search { q: String::new() }, label: tr("Suche"), active: s == "search", icon: rsx! { icons::Search {} } }
             NavLink { to: Route::YouTube { q: String::new(), tab: String::new() }, label: tr("YouTube Music"), active: s == "youtube", icon: rsx! { icons::Youtube {} } }
             NavLink { to: Route::Spotify { connected: String::new(), error: String::new() }, label: "Spotify", active: s == "spotify", icon: rsx! { SpotifyIcon {} } }

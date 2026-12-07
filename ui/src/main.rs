@@ -30,6 +30,8 @@ use pages::artists::{ArtistPage, Artists};
 use pages::downloads::Downloads;
 use pages::favorites::{Favorites, History};
 use pages::feed::Feed;
+use pages::mixes::Mixes;
+use pages::recap::RecapPage;
 use pages::stats::StatsPage;
 use pages::home::{Home, NotFound};
 use pages::layout::Layout;
@@ -78,6 +80,10 @@ pub enum Route {
         History {},
         #[route("/stats")]
         StatsPage {},
+        #[route("/mixes")]
+        Mixes {},
+        #[route("/recap/:year")]
+        RecapPage { year: i32 },
         #[route("/youtube?:q&:tab")]
         YouTube { q: String, tab: String },
         #[route("/youtube/album/:id")]

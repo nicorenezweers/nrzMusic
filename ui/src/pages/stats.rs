@@ -14,7 +14,7 @@ use nrzmusic_types::{StatEntry, Stats};
 const RANGES: &[(u32, &str)] = &[(7, "7 Tage"), (30, "4 Wochen"), (365, "12 Monate"), (0, "Gesamt")];
 
 /// Hörzeit lesbar: "3 h 12 min", "45 min", "20 s".
-fn listen_time(ms: u64) -> String {
+pub fn listen_time(ms: u64) -> String {
     let mins = ms / 60_000;
     if mins >= 60 {
         let h = mins / 60;

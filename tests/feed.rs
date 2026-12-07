@@ -84,3 +84,45 @@ async fn listens_stats_feed_and_prefs() {
     assert_eq!(status, Status::Ok);
     assert_eq!(p["auto_download_likes"], true);
 }
+
+#[rocket::async_test]
+async fn recap_and_mixes() {
+    let env = env_with(|f| f.merge(("youtube", false))).await;
+    put_tagged_mp3(&env, "A/0.mp3", 10, Tags { title: Some("Eins"), ..Tags::default() });
+    env.scan().await;
+    let a = track_by_path(&env, "A/0.mp3").await["id"].as_i64().unwrap();
+    let (status, _) = env
+        .call(
+            "POST",
+            "/api/v1/listens",
+            Some(json!({ "track": { "source": "local", "id": a }, "listened_ms": 180000, "duration_ms": 180000, "completed": true })),
+        )
+        .await;
+    assert_eq!(status, Status::NoContent);
+
+    // Aktuelles Jahr enthält die Wiedergabe, ein altes Jahr ist leer
+    let year = env.get("/api/v1/recap").await["year"].as_i64().unwrap();
+    let r = env.get(&format!("/api/v1/recap?year={year}&tz=0")).await;
+    assert_eq!(r["total_ms"], 180000);
+    assert_eq!(r["top_tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(r["by_month"].as_array().unwrap().len(), 12);
+    assert_eq!(r["active_days"], 1);
+    assert_eq!(r["longest_streak"], 1);
+    assert_eq!(env.get("/api/v1/recap?year=2001").await["total_ms"], 0);
+
+    // Zehn Mixe: fünf nach Geschmack (an), fünf Richtungen (aus)
+    let list = env.get("/api/v1/mixes").await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 10);
+    assert_eq!(list.iter().filter(|m| m["kind"] == "taste" && m["enabled"] == true).count(), 5);
+    assert_eq!(list.iter().filter(|m| m["kind"] == "random" && m["enabled"] == false).count(), 5);
+    let g = list.iter().find(|m| m["kind"] == "random").unwrap()["id"].as_str().unwrap().to_string();
+    let (status, v) = env.call("PUT", &format!("/api/v1/mixes/{g}"), Some(json!({ "enabled": true }))).await;
+    assert_eq!(status, Status::Ok, "{v}");
+    assert!(v.as_array().unwrap().iter().any(|m| m["id"] == g.as_str() && m["enabled"] == true));
+    let (status, _) = env.call("PUT", "/api/v1/mixes/gibts-nicht", Some(json!({ "enabled": true }))).await;
+    assert_eq!(status, Status::NotFound);
+    let m = env.get("/api/v1/mixes/favorites").await;
+    assert_eq!(m["info"]["id"], "favorites");
+    assert_eq!(env.get(&format!("/api/v1/mixes/{g}")).await["tracks"].as_array().unwrap().len(), 0);
+}

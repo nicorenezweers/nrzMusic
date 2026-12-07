@@ -24,7 +24,9 @@ pub fn Home() -> Element {
     rsx! {
         div { class: "flex flex-col gap-9",
             h1 { class: "text-2xl font-bold tracking-tight md:text-3xl", {util::greeting()} }
+            RecapBanner {}
             MixShelf {}
+            MixTiles {}
             match &*data.read() {
                 None => rsx! { Loading {} },
                 Some(Err(e)) => rsx! { LoadError { message: e.to_string() } },
@@ -148,6 +150,62 @@ fn mix(a: Vec<PlayableTrack>, b: Vec<PlayableTrack>, max: usize) -> Vec<Playable
         }
     }
     out
+}
+
+/// Ab dem 1. Dezember: Einladung zum Jahresrückblick – weg, sobald er geöffnet wurde
+/// (die Seitenleiste behält ihn bis Silvester).
+#[component]
+fn RecapBanner() -> Element {
+    let year = crate::pages::recap::recap_year();
+    if !crate::pages::recap::recap_season() || crate::pages::recap::recap_seen(year) {
+        return rsx! {};
+    }
+    rsx! {
+        Link { to: Route::RecapPage { year }, class: "group relative overflow-hidden rounded-3xl p-6 text-white shadow-lg md:p-8", style: "background: linear-gradient(135deg,#1e1b4b,#7c3aed 55%,#db2777)",
+            div { class: "flex items-center justify-between gap-4",
+                div { class: "min-w-0",
+                    p { class: "text-xs font-semibold uppercase tracking-widest opacity-80", {tr("Dein Musikjahr")} }
+                    h2 { class: "mt-1 text-3xl font-extrabold tracking-tight md:text-4xl", {trf("Dein {0} ist da", &[&year])} }
+                    p { class: "mt-1 opacity-90", {tr("Was du gehört hast, wen du am meisten geliebt hast – dein Rückblick.")} }
+                }
+                span { class: "hidden shrink-0 items-center gap-2 rounded-full bg-white px-5 py-2.5 font-semibold text-black sm:inline-flex",
+                    icons::Play { class: "size-4 fill-current" } {tr("Ansehen")}
+                }
+            }
+        }
+    }
+}
+
+/// Eingeschaltete Mixe (ausser "Dein Mix", der oben läuft) als Kacheln.
+#[component]
+fn MixTiles() -> Element {
+    let list = use_resource(move || async move { api::get::<Vec<nrzmusic_types::MixInfo>>("/mixes").await });
+    let on: Vec<nrzmusic_types::MixInfo> = match &*list.read() {
+        Some(Ok(l)) => l.iter().filter(|m| m.enabled && m.id != "daily").cloned().collect(),
+        _ => Vec::new(),
+    };
+    rsx! {
+        section { class: "min-w-0",
+            div { class: "mb-3 flex items-end justify-between gap-3",
+                h2 { class: "text-lg font-semibold tracking-tight", {tr("Deine Mixe")} }
+                Link { class: "text-sm text-muted-foreground hover:text-foreground", to: Route::Mixes {}, {tr("Alle Mixe")} }
+            }
+            div { class: "shelf -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:-mx-6 md:px-6",
+                for m in on {
+                    Link { key: "{m.id}", to: Route::Mixes {}, class: "flex w-40 shrink-0 flex-col justify-between gap-6 rounded-xl border bg-card p-4 transition-colors hover:bg-accent/40 sm:w-48",
+                        icons::Shuffle { class: "size-5 text-muted-foreground" }
+                        div {
+                            div { class: "font-semibold leading-tight", {tr(&m.title)} }
+                            div { class: "mt-0.5 text-xs text-muted-foreground", if m.kind == nrzmusic_types::MixKind::Random { {tr("Neu entdecken")} } else { {tr("Für dich")} } }
+                        }
+                    }
+                }
+                Link { to: Route::Mixes {}, class: "flex w-40 shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground hover:text-foreground sm:w-48",
+                    icons::Plus { class: "size-5" } {tr("Mixe einschalten")}
+                }
+            }
+        }
+    }
 }
 
 #[component]
